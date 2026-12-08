@@ -16,71 +16,140 @@ To write a PYTHON program for socket for HTTP for web page upload and download
 6.Stop the program
 <BR>
 ## Program 
-server.py:
-```import socket
+## Index.html
+~~~
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CN Lab Ex 5a</title>
+</head>
+<body>
+    <h1>Welcome to Computer Networks Lab!</h1>
+    <p>HTTP Socket Programming for Webpage Upload and Download.</p>
+</body>
+</html>
+~~~
 
-s = socket.socket()
-s.bind(("localhost",8080))
-s.listen(1)
+## Server.py
+~~~
+import socket
+import os
 
-print("Server running...")
+HOST = '127.0.0.1'
+PORT = 8080
+
+server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server_socket.bind((HOST, PORT))
+server_socket.listen(5)
+
+print(f"HTTP Server running on http://{HOST}:{PORT}...")
 
 while True:
-    c,addr = s.accept()
+    client_conn, client_addr = server_socket.accept()
+    request = client_conn.recv(4096).decode('utf-8', errors='ignore')
     
-    request = c.recv(1024).decode()
-    print("Request received")
+    if not request:
+        client_conn.close()
+        continue
 
-    if "GET" in request:
-        f = open("index.html","r")
-        data = f.read()
-        f.close()
+    headers = request.split('\r\n')
+    first_line = headers[0].split()
+    method = first_line[0]
+    filename = first_line[1].lstrip('/')
 
-        response = "HTTP/1.1 200 OK\n\n" + data
-        c.send(response.encode())
+    if method == 'GET':
+        if filename == '':
+            filename = 'index.html'
+        if os.path.exists(filename):
+            with open(filename, 'r') as f:
+                content = f.read()
+            response = f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {len(content)}\r\n\r\n{content}"
+        else:
+            msg = "<h1>404 Not Found</h1>"
+            response = f"HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: {len(msg)}\r\n\r\n{msg}"
+        client_conn.sendall(response.encode('utf-8'))
+        print(f"[GET] Served '{filename}' to {client_addr}")
 
-    elif "POST" in request:
-        data = request.split("\n\n")[1]
+    elif method == 'POST':
+        body = request.split('\r\n\r\n', 1)[1]
+        save_name = f"uploaded_{filename}" if filename else "uploaded_page.html"
+        with open(save_name, 'w') as f:
+            f.write(body)
+        msg = f"File uploaded successfully as {save_name}"
+        response = f"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {len(msg)}\r\n\r\n{msg}"
+        client_conn.sendall(response.encode('utf-8'))
+        print(f"[POST] Received and saved '{save_name}' from {client_addr}")
 
-        f = open("upload.txt","w")
-        f.write(data)
-        f.close()
+    client_conn.close()
+~~~
 
-        c.send("HTTP/1.1 200 OK\n\nFile Uploaded".encode())
+## Client.py
 
-    c.close()
-```
-client.py:
-```
-
+~~~
 import socket
 
-s = socket.socket()
-s.connect(("localhost",8080))
+HOST = '127.0.0.1'
+PORT = 8080
 
-ch = input("1.Download 2.Upload : ")
+def download_page(filename):
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client.connect((HOST, PORT))
+    
+    request = f"GET /{filename} HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n"
+    client.sendall(request.encode('utf-8'))
+    
+    response = b""
+    while True:
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        response += chunk
+    client.close()
+    
+    print("\n--- SERVER RESPONSE (DOWNLOAD) ---")
+    print(response.decode('utf-8'))
 
-# Download webpage
-if ch == "1":
-    req = "GET / HTTP/1.1\nHost: localhost\n\n"
-    s.send(req.encode())
+def upload_page(filename, html_content):
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client.connect((HOST, PORT))
+    
+    request = (
+        f"POST /{filename} HTTP/1.1\r\n"
+        f"Host: {HOST}\r\n"
+        f"Content-Type: text/html\r\n"
+        f"Content-Length: {len(html_content)}\r\n"
+        f"Connection: close\r\n\r\n"
+        f"{html_content}"
+    )
+    client.sendall(request.encode('utf-8'))
+    
+    response = client.recv(4096).decode('utf-8')
+    client.close()
+    
+    print("\n--- SERVER RESPONSE (UPLOAD) ---")
+    print(response)
 
-    data = s.recv(4096)
-    print(data.decode())
+# Menu Execution
+print("1. Download Webpage (HTTP GET)")
+print("2. Upload Webpage (HTTP POST)")
+choice = input("Enter choice (1 or 2): ")
 
-# Upload file
+if choice == '1':
+    fname = input("Enter webpage filename to download (e.g., index.html): ")
+    download_page(fname)
+elif choice == '2':
+    fname = input("Enter filename to save on server (e.g., test.html): ")
+    content = "<html><body><h1>Uploaded Webpage via Python Socket!</h1></body></html>"
+    upload_page(fname, content)
 else:
-    msg = input("Enter data to upload: ")
-
-    req = "POST / HTTP/1.1\nHost: localhost\n\n" + msg
-    s.send(req.encode())
-
-    data = s.recv(1024)
-    print(data.decode())
-
-s.close()
-```
+    print("Invalid choice.")
+~~~
 ## OUTPUT
-<img width="754" height="550" alt="Screenshot 2026-03-11 105742" src="https://github.com/user-attachments/assets/0b72e799-4d46-4764-b244-26ddd474ef0f" />
+
+<img width="1920" height="1080" alt="Screenshot (77)" src="https://github.com/user-attachments/assets/f87afc08-99f5-4678-9fae-fbf3b26d5119" />
+
+<img width="1917" height="1078" alt="Screenshot 2026-12-05 101909" src="https://github.com/user-attachments/assets/f452aaaf-8a14-451d-9e3e-4424d10ca1ba" />
+
 ## Result
 Thus the socket for HTTP for web page upload and download created and Executed
